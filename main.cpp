@@ -1,3 +1,13 @@
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <numeric>
+#include <thread>
+#include <vector>
+#include <mutex>
+#include <functional>
+#include <condition_variable>
+#include <queue>
 
 struct task_t {
   void operator()();
@@ -13,6 +23,8 @@ struct th_pool_t {
   void resume();
 
   void wait();
+
+  void submit_batch(std::vector<f_t> tasks);
 private:
   void execute();
   std::queue< f_t > tasks_;
@@ -106,4 +118,27 @@ void th_pool_t::wait() {
   cv_wait_.wait(lock, noTasks);
 }
 
-int main() {}
+void th_pool_t::submit_batch(std::vector<f_t> tasks) {
+  if (tasks.empty()) {
+    return;
+  }
+
+  {
+    std::lock_guard<std::mutex> lk(mx_);
+    for (auto& t : tasks) {
+      tasks_.push(std::move(t));
+    }
+  }
+  cd_.notify_all();
+}
+
+int main() {
+  th_pool_t pool(4);
+
+  std::vector<th_pool_t::f_t> batch;
+  for (int i = 0; i < 100; ++i) {
+    batch.push_back([i] { std::this_thread::sleep_for(std::chrono::milliseconds(10)); });
+  }
+  pool.submit_batch(std::move(batch));
+  pool.wait();
+}
